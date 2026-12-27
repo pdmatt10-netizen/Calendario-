@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Calendario 2.0</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#2454d6">
+<style>
+:root{--bg:#eef1f6;--paper:#fff;--ink:#17223b;--mute:#65708a;--line:#d5dbe7;--red:#d22f45;--blue:#2454d6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#111827;--paper:#1b2436;--ink:#eef2fb;--mute:#9aa6c0;--line:#303b54;--red:#ff6b7d;--blue:#7ea0ff}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#111827;--paper:#1b2436;--ink:#eef2fb;--mute:#9aa6c0;--line:#303b54;--red:#ff6b7d;--blue:#7ea0ff}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+header{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5;padding:8px;border-bottom:1px solid var(--line)}
+.wrap{max-width:900px;margin:auto}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+h1{font-size:1.15rem;margin:0 auto 0 0}
+button,select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+:focus-visible{outline:3px solid var(--blue)}
+#status{font-size:.8rem;color:var(--mute);margin:4px 0 0}
+main{padding:0 6px 40px}
+section{scroll-margin-top:110px;margin-top:22px}
+h2{font-size:2rem;margin:0 2px 6px;text-transform:capitalize}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px}
+.wd{font-size:.8rem;text-align:center;color:var(--mute);font-weight:700}
+.day{min-height:74px;text-align:left;padding:4px;display:flex;flex-direction:column;border-radius:6px;overflow:hidden}
+.day b{font-size:.95rem}.sun{color:var(--red)}.day.today{border:2px solid var(--blue);background:color-mix(in srgb,var(--blue) 14%,var(--paper))}
+.pv{font-size:.68rem;line-height:1.2;color:var(--ink);max-height:3.6em;overflow:hidden;overflow-wrap:anywhere;width:100%}
+.pv *{font-size:inherit!important;margin:0}
+dialog{width:min(600px,96vw);border:1px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);padding:12px}
+dialog::backdrop{background:#0008}
+dialog h3{margin:0 auto 0 0;text-transform:capitalize}
+#ed{min-height:38vh;max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;overflow-wrap:anywhere}
+.sw{width:32px;height:32px;border-radius:50%;padding:0}
+</style></head><body>
+<header><div class="wrap">
+<div class="row"><h1>Calendario 2.0</h1>
+<button id="prev" aria-label="Anno precedente">‹</button><strong id="year"></strong><button id="next" aria-label="Anno successivo">›</button>
+<select id="jump" aria-label="Vai al mese"></select><button id="today">Oggi</button></div>
+<p id="status">Carico le tue note…</p>
+</div></header>
+<main class="wrap" id="cal"><div class="row" style="margin-top:24px"><button id="exp">Esporta backup</button><button id="imp">Importa backup</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+</main>
+<dialog id="dlg">
+<div class="row"><h3 id="title"></h3><button id="close">Chiudi</button></div>
+<div class="row" id="tools" style="margin-top:8px"></div>
+<div id="ed" role="textbox" aria-multiline="true" aria-label="Note del giorno"></div>
+<p id="save" style="font-size:.8rem;color:var(--mute);margin:6px 0 0"></p>
+</dialog>
+<script>
+const $=id=>document.getElementById(id), pad=n=>String(n).padStart(2,"0");
+const key=(y,m,d)=>y+"-"+pad(m+1)+"-"+pad(d);
+const MESI=[...Array(12)].map((_,m)=>new Date(2027,m,1).toLocaleDateString("it-IT",{month:"long"}));
+let year=new Date().getFullYear(), notes={}, open=null, ready=true, timer=null, dirty=false;
+try{notes=JSON.parse(localStorage.getItem("cal2"))||{}}catch(e){ready=false}
+
+function clean(h){
+  const doc=new DOMParser().parseFromString(h,"text/html");
+  doc.querySelectorAll("script,style").forEach(e=>e.remove());
+  [...doc.body.querySelectorAll("*")].forEach(el=>{
+    if(!/^(B|STRONG|I|EM|U|SPAN|FONT|DIV|P|BR|UL|OL|LI)$/.test(el.tagName)){el.replaceWith(...el.childNodes);return}
+    const st=el.style, keep=["color","font-weight","font-style","text-decoration","text-decoration-line"].map(p=>[p,st.getPropertyValue(p)]).filter(x=>x[1]&&!x[1].includes("url"));
+    const c=el.getAttribute("color");
+    [...el.attributes].forEach(a=>el.removeAttribute(a.name));
+    keep.forEach(([p,v])=>el.style.setProperty(p,v));
+    if(c) el.setAttribute("color",c);
+  });
+  return doc.body.innerHTML;
+}
+function render(){
+  $("year").textContent=year;
+  const cal=$("cal"); cal.innerHTML="";
+  const now=new Date(), tk=key(now.getFullYear(),now.getMonth(),now.getDate());
+  MESI.forEach((name,m)=>{
+    const s=document.createElement("section"); s.id="m"+m;
+    s.innerHTML="<h2>"+name+"</h2>";
+    const g=document.createElement("div"); g.className="grid";
+    ["Lun","Mar","Mer","Gio","Ven","Sab","Dom"].forEach((w,i)=>g.insertAdjacentHTML("beforeend",`<div class="wd ${i==6?"sun":""}">${w}</div>`));
+    const off=(new Date(year,m,1).getDay()+6)%7;
+    for(let i=0;i<off;i++) g.appendChild(document.createElement("span"));
+    for(let d=1;d<=new Date(year,m+1,0).getDate();d++){
+      const k=key(year,m,d), b=document.createElement("button");
+      b.className="day"+(k==tk?" today":""); b.dataset.k=k;
+      b.innerHTML=`<b class="${new Date(year,m,d).getDay()==0?"sun":""}">${d}</b><div class="pv"></div>`;
+      b.lastChild.innerHTML=clean(notes[k]||"");
+      b.onclick=()=>edit(k);
+      g.appendChild(b);
+    }
+    s.appendChild(g); cal.appendChild(s);
+  });
+}
+function previews(){document.querySelectorAll(".day").forEach(b=>b.lastChild.innerHTML=clean(notes[b.dataset.k]||""))}
+function edit(k){
+  open=k; dirty=false;
+  $("title").textContent=new Date(k+"T12:00").toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  $("ed").innerHTML=clean(notes[k]||"");
+  $("ed").contentEditable=ready;
+  $("save").textContent=ready?"":"Non riesco a leggere le note salvate.";
+  $("dlg").showModal();
+}
+function store(){localStorage.setItem("cal2",JSON.stringify(notes))}
+function save(){
+  clearTimeout(timer);
+  if(!dirty||!open) return;
+  const ed=$("ed"), h=ed.textContent.trim()?clean(ed.innerHTML):"";
+  if(h) notes[open]=h; else delete notes[open];
+  previews();
+  try{store();dirty=false;$("save").textContent="Salvato sul telefono"}
+  catch(e){$("save").textContent="Non salvato: memoria piena o bloccata. Copia il testo."}
+}
+function changed(){
+  $("ed").querySelectorAll("[color],[style]").forEach(el=>{
+    if(el.getAttribute("color")=="#010203") el.removeAttribute("color");
+    if(el.style.color=="rgb(1, 2, 3)") el.style.color="";
+  });
+  dirty=true; $("save").textContent="Salvo…";
+  save();
+}
+$("ed").oninput=changed;
+$("ed").onpaste=e=>{e.preventDefault();document.execCommand("insertText",false,e.clipboardData.getData("text/plain"))};
+function tool(label,title,cmd,val,color){
+  const b=document.createElement("button"); b.textContent=label; b.title=title; b.setAttribute("aria-label",title);
+  if(color){b.className="sw";b.style.background=color}
+  b.onpointerdown=e=>e.preventDefault();
+  b.onclick=()=>{if(!ready)return;$("ed").focus();document.execCommand("styleWithCSS",false,true);document.execCommand(cmd,false,val);changed()};
+  $("tools").appendChild(b);
+}
+tool("A","Colore normale","foreColor","#010203");
+[["Rosso","#e0344a"],["Arancione","#e8760c"],["Giallo","#c29200"],["Verde","#1c9a52"],["Blu","#3b72f0"],["Viola","#8e4fd6"],["Rosa","#d9438f"]].forEach(([n,c])=>tool("",n,"foreColor",c,c));
+tool("G","Grassetto","bold"); tool("S","Sottolineato","underline");
+const pick=document.createElement("input"); pick.type="color"; pick.value="#0f9fb0"; pick.setAttribute("aria-label","Scegli un altro colore");
+let range=null;
+pick.onpointerdown=()=>{const s=getSelection();range=s.rangeCount&&$("ed").contains(s.anchorNode)?s.getRangeAt(0).cloneRange():null};
+pick.onchange=()=>{if(!ready)return;$("ed").focus();if(range){const s=getSelection();s.removeAllRanges();s.addRange(range)}document.execCommand("styleWithCSS",false,true);document.execCommand("foreColor",false,pick.value);changed()};
+$("tools").appendChild(pick);
+
+$("close").onclick=()=>$("dlg").close();
+$("dlg").onclose=()=>{save();open=null};
+addEventListener("pagehide",save);
+$("prev").onclick=()=>{year--;render()};
+$("next").onclick=()=>{year++;render()};
+MESI.forEach((n,m)=>$("jump").add(new Option(n,m)));
+const go=m=>$("m"+m).scrollIntoView();
+$("jump").onchange=e=>go(e.target.value);
+$("today").onclick=()=>{const n=new Date();year=n.getFullYear();render();$("jump").value=n.getMonth();go(n.getMonth())};
+
+render(); $("today").onclick();
+$("status").textContent=ready?"Note salvate su questo telefono, anche in modalità aereo.":"Non riesco a leggere le note salvate.";
+$("exp").onclick=()=>{
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(notes)],{type:"application/json"}));
+  a.download="calendario-backup.json"; a.click();
+};
+$("imp").onclick=()=>$("file").click();
+$("file").onchange=async e=>{
+  try{
+    const data=JSON.parse(await e.target.files[0].text());
+    if(!confirm("Importare il backup? Le note degli stessi giorni verranno sostituite.")) return;
+    for(const [k,v] of Object.entries(data)) if(/^\d{4}-\d\d-\d\d$/.test(k)&&typeof v=="string") notes[k]=clean(v);
+    store(); previews();
+  }catch(x){alert("Il file non è un backup valido o la memoria è piena.")}
+  e.target.value="";
+};
+navigator.storage?.persist?.();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>$("status").textContent="Pronta offline. Note salvate su questo telefono.").catch(()=>{});
+</script></body></html>
