@@ -239,10 +239,10 @@ function lines(k){
 }
 async function notify(){
   if(!("Notification" in window)||Notification.permission!="granted") return;
-  const reg=await navigator.serviceWorker.ready, n=new Date(), y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1);
-  const k=d=>key(d.getFullYear(),d.getMonth(),d.getDate()), oggi=lines(k(n)), domani=lines(k(y));
+  const reg=await navigator.serviceWorker.ready, n=new Date(), t=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1);
+  const k=d=>key(d.getFullYear(),d.getMonth(),d.getDate()), oggi=lines(k(n)), domani=lines(k(t));
   if(!oggi.length&&!domani.length){(await reg.getNotifications({tag:"cal2"})).forEach(x=>x.close());return}
-  const body=[...(oggi.length?["OGGI "+n.getDate(),...oggi]:[]),...(domani.length?["DOMANI "+y.getDate(),...domani]:[])].join("\n");
+  const body=[...(oggi.length?["OGGI "+n.getDate(),...oggi]:[]),...(domani.length?["DOMANI "+t.getDate(),...domani]:[])].join("\n");
   reg.showNotification("Da fare",{body,tag:"cal2",icon:"icon-192.png",silent:true,requireInteraction:true});
 }
 const label=()=>{if(window.Notification&&Notification.permission=="granted")$("notif").textContent="Aggiorna promemoria"};
@@ -250,7 +250,7 @@ $("notif").onclick=async()=>{
   if(!window.Notification) return alert("Questo browser non supporta le notifiche.");
   if(await Notification.requestPermission()!="granted") return alert("Notifiche bloccate: attivale nelle impostazioni del telefono.");
   label(); await notify();
-  if(!lines(key(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())).length) alert("Promemoria attivi. Compaiono quando ci sono note per oggi o ieri.");
+  if(!lines(key(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())).length) alert("Promemoria attivi. Compaiono quando ci sono note per oggi o domani.");
 };
 document.addEventListener("visibilitychange",()=>{save();notify()});
 render(); $("today").onclick(); label(); notify();
