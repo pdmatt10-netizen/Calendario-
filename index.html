@@ -32,6 +32,15 @@ dialog::backdrop{background:#0008}
 dialog h3{margin:0 auto 0 0;text-transform:capitalize}
 #ed{min-height:38vh;max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px;overflow-wrap:anywhere}
 .sw{width:32px;height:32px;border-radius:50%;padding:0}
+.day{cursor:pointer;border:1px solid var(--line);background:var(--paper);min-height:88px;padding:2px}
+.top{display:flex;justify-content:space-between;align-items:center;width:100%}
+.plus{width:22px;height:24px;padding:0;line-height:1;flex:none}
+.cnt{font-size:.65rem;color:var(--mute)}
+.pv ul,.pv ol{padding-left:10px}
+#ed ul,#ed ol{padding-left:22px;margin:0}
+#files{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+#files figure{margin:0;width:104px;display:flex;flex-direction:column;gap:4px;font-size:.75rem;overflow-wrap:anywhere}
+#files img,#files video{width:104px;height:104px;object-fit:cover;border-radius:8px}
 </style></head><body>
 <header><div class="wrap">
 <div class="row"><h1>Calendario 2.0</h1>
@@ -39,11 +48,13 @@ dialog h3{margin:0 auto 0 0;text-transform:capitalize}
 <select id="jump" aria-label="Vai al mese"></select><button id="today">Oggi</button></div>
 <p id="status">Carico le tue note…</p>
 </div></header>
-<main class="wrap" id="cal"><div class="row" style="margin-top:24px"><button id="exp">Esporta backup</button><button id="imp">Importa backup</button><input type="file" id="file" accept=".json,application/json" hidden></div>
-</main>
+<main class="wrap" id="cal"></main>
+<div class="wrap" style="padding:0 6px 40px"><div class="row" style="margin-top:24px"><button id="exp">Esporta backup</button><button id="imp">Importa backup</button><button id="notif">Attiva promemoria in notifica</button><input type="file" id="file" accept=".json,application/json" hidden></div>
+<input type="file" id="att2" multiple hidden></div>
 <dialog id="dlg">
 <div class="row"><h3 id="title"></h3><button id="close">Chiudi</button></div>
 <div class="row" id="tools" style="margin-top:8px"></div>
+<div class="row" style="margin-top:8px"><button id="addm">+ Galleria</button><button id="addf">+ Altri file</button></div><div id="files"></div><input type="file" id="att" multiple hidden>
 <div id="ed" role="textbox" aria-multiline="true" aria-label="Note del giorno"></div>
 <p id="save" style="font-size:.8rem;color:var(--mute);margin:6px 0 0"></p>
 </dialog>
@@ -67,6 +78,28 @@ function clean(h){
   });
   return doc.body.innerHTML;
 }
+function toList(h){
+  const src=document.createElement("div"); src.innerHTML=clean(h);
+  const ul=document.createElement("ul"); let li=null;
+  const end=()=>{if(li&&li.textContent.trim())ul.appendChild(li);li=null};
+  const walk=(n,wrap)=>{
+    const t=n.nodeName;
+    if(t=="BR"){end();return}
+    if(/^(UL|OL|LI|DIV|P)$/.test(t)){end();[...n.childNodes].forEach(c=>walk(c,wrap));end();return}
+    if(n.nodeType==1&&n.querySelector("br,div,p,li")){const w=n.cloneNode(false);[...n.childNodes].forEach(c=>walk(c,[...wrap,w]));return}
+    let node=n.cloneNode(true);
+    for(let i=wrap.length-1;i>=0;i--){const w=wrap[i].cloneNode(false);w.appendChild(node);node=w}
+    (li=li||document.createElement("li")).appendChild(node);
+  };
+  [...src.childNodes].forEach(c=>walk(c,[])); end();
+  if(!ul.children.length) ul.innerHTML="<li><br></li>";
+  return ul.outerHTML;
+}
+function seed(){
+  const ed=$("ed"); ed.innerHTML="<ul><li><br></li></ul>";
+  const r=document.createRange(); r.setStart(ed.querySelector("li"),0); r.collapse(true);
+  const sel=getSelection(); sel.removeAllRanges(); sel.addRange(r);
+}
 function render(){
   $("year").textContent=year;
   const cal=$("cal"); cal.innerHTML="";
@@ -79,21 +112,25 @@ function render(){
     const off=(new Date(year,m,1).getDay()+6)%7;
     for(let i=0;i<off;i++) g.appendChild(document.createElement("span"));
     for(let d=1;d<=new Date(year,m+1,0).getDate();d++){
-      const k=key(year,m,d), b=document.createElement("button");
-      b.className="day"+(k==tk?" today":""); b.dataset.k=k;
-      b.innerHTML=`<b class="${new Date(year,m,d).getDay()==0?"sun":""}">${d}</b><div class="pv"></div>`;
+      const k=key(year,m,d), b=document.createElement("div");
+      b.className="day"+(k==tk?" today":""); b.dataset.k=k; b.tabIndex=0; b.setAttribute("role","button");
+      b.innerHTML=`<div class="top"><b class="${new Date(year,m,d).getDay()==0?"sun":""}">${d}</b><button class="plus" aria-label="Aggiungi foto o video">+</button></div><span class="cnt"></span><div class="pv"></div>`;
       b.lastChild.innerHTML=clean(notes[k]||"");
       b.onclick=()=>edit(k);
+      b.onkeydown=e=>{if(e.key=="Enter"&&e.target==b)edit(k)};
+      b.querySelector(".plus").onclick=e=>{e.stopPropagation();choose(k,"image/*,video/*")};
       g.appendChild(b);
     }
     s.appendChild(g); cal.appendChild(s);
   });
+  counts();
 }
 function previews(){document.querySelectorAll(".day").forEach(b=>b.lastChild.innerHTML=clean(notes[b.dataset.k]||""))}
 function edit(k){
   open=k; dirty=false;
   $("title").textContent=new Date(k+"T12:00").toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
-  $("ed").innerHTML=clean(notes[k]||"");
+  $("ed").innerHTML=toList(notes[k]||"");
+  showFiles();
   $("ed").contentEditable=ready;
   $("save").textContent=ready?"":"Non riesco a leggere le note salvate.";
   $("dlg").showModal();
@@ -104,7 +141,7 @@ function save(){
   if(!dirty||!open) return;
   const ed=$("ed"), h=ed.textContent.trim()?clean(ed.innerHTML):"";
   if(h) notes[open]=h; else delete notes[open];
-  previews();
+  previews(); notify();
   try{store();dirty=false;$("save").textContent="Salvato sul telefono"}
   catch(e){$("save").textContent="Non salvato: memoria piena o bloccata. Copia il testo."}
 }
@@ -116,8 +153,18 @@ function changed(){
   dirty=true; $("save").textContent="Salvo…";
   save();
 }
-$("ed").oninput=changed;
-$("ed").onpaste=e=>{e.preventDefault();document.execCommand("insertText",false,e.clipboardData.getData("text/plain"))};
+$("ed").oninput=()=>{
+  const ed=$("ed");
+  if(!ed.querySelector("li")){ if(!ed.textContent) seed(); else document.execCommand("insertUnorderedList"); }
+  changed();
+};
+$("ed").addEventListener("beforeinput",e=>{
+  if(e.inputType!="insertParagraph"&&e.inputType!="insertLineBreak") return;
+  e.preventDefault();
+  let n=getSelection().anchorNode; n=n&&(n.nodeType==1?n:n.parentElement).closest("li");
+  if(n&&n.textContent.trim()) document.execCommand("insertParagraph");
+});
+$("ed").onpaste=e=>{e.preventDefault();e.clipboardData.getData("text/plain").split(/\r?\n/).filter(x=>x.trim()).forEach((x,i)=>{if(i)document.execCommand("insertParagraph");document.execCommand("insertText",false,x)})};
 function tool(label,title,cmd,val,color){
   const b=document.createElement("button"); b.textContent=label; b.title=title; b.setAttribute("aria-label",title);
   if(color){b.className="sw";b.style.background=color}
@@ -144,7 +191,69 @@ const go=m=>$("m"+m).scrollIntoView();
 $("jump").onchange=e=>go(e.target.value);
 $("today").onclick=()=>{const n=new Date();year=n.getFullYear();render();$("jump").value=n.getMonth();go(n.getMonth())};
 
-render(); $("today").onclick();
+let fdb=null, target=null, urls=[];
+const idb=()=>fdb||(fdb=new Promise((ok,no)=>{
+  const q=indexedDB.open("cal2-file",1);
+  q.onupgradeneeded=()=>q.result.createObjectStore("f",{keyPath:"id",autoIncrement:true}).createIndex("day","day");
+  q.onsuccess=()=>ok(q.result); q.onerror=()=>{fdb=null;no(q.error)};
+}));
+async function tx(mode,fn){
+  const d=await idb();
+  return new Promise((ok,no)=>{const t=d.transaction("f",mode), r=fn(t.objectStore("f"));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>no(t.error)});
+}
+async function counts(){
+  try{
+    const all=await tx("readonly",o=>o.getAll()), n={};
+    all.forEach(f=>n[f.day]=(n[f.day]||0)+1);
+    document.querySelectorAll(".day").forEach(b=>b.querySelector(".cnt").textContent=n[b.dataset.k]?"📎"+n[b.dataset.k]:"");
+  }catch(e){}
+}
+function choose(k,accept){target=k;const i=$($("dlg").open?"att":"att2");i.accept=accept;i.value="";i.click()}
+$("att").onchange=$("att2").onchange=async e=>{
+  const files=[...e.target.files], k=target; if(!files.length)return;
+  try{await tx("readwrite",o=>{files.forEach(f=>o.add({day:k,name:f.name,blob:f}))})}
+  catch(e){alert("File non salvati: forse la memoria è piena.")}
+  counts(); if(open==k)showFiles(); else edit(k);
+};
+$("addm").onclick=()=>choose(open,"image/*,video/*");
+$("addf").onclick=()=>choose(open,"");
+let turn=0;
+async function showFiles(){
+  const mine=++turn, box=$("files"), k=open;
+  urls.forEach(URL.revokeObjectURL); urls=[]; box.innerHTML="";
+  let list=[]; try{list=await tx("readonly",o=>o.index("day").getAll(k))}catch(e){}
+  if(mine!=turn)return;
+  list.forEach(f=>{
+    const fig=document.createElement("figure"), u=URL.createObjectURL(f.blob); urls.push(u);
+    const t=f.blob.type, m=document.createElement(t.startsWith("image/")?"img":t.startsWith("video/")?"video":"span");
+    if(m.tagName=="SPAN") m.textContent="📄"; else {m.src=u; if(m.tagName=="VIDEO")m.controls=true; else m.alt=f.name}
+    const a=document.createElement("a"); a.href=u; a.download=f.name; a.textContent="Scarica "+f.name; a.style.color="var(--blue)";
+    const del=document.createElement("button"); del.textContent="Elimina";
+    del.onclick=async()=>{if(!confirm("Eliminare questo file dal calendario?"))return;await tx("readwrite",o=>{o.delete(f.id)});showFiles();counts()};
+    fig.append(m,a,del); box.appendChild(fig);
+  });
+}
+function lines(k){
+  const d=document.createElement("div"); d.innerHTML=clean(toList(notes[k]||""));
+  return [...d.querySelectorAll("li")].map(l=>l.textContent.trim()).filter(Boolean).map(x=>"• "+x);
+}
+async function notify(){
+  if(!("Notification" in window)||Notification.permission!="granted") return;
+  const reg=await navigator.serviceWorker.ready, n=new Date(), y=new Date(n.getFullYear(),n.getMonth(),n.getDate()-1);
+  const k=d=>key(d.getFullYear(),d.getMonth(),d.getDate()), oggi=lines(k(n)), ieri=lines(k(y));
+  if(!oggi.length&&!ieri.length){(await reg.getNotifications({tag:"cal2"})).forEach(x=>x.close());return}
+  const body=[...(oggi.length?["OGGI "+n.getDate(),...oggi]:[]),...(ieri.length?["IERI "+y.getDate(),...ieri]:[])].join("\n");
+  reg.showNotification("Da fare",{body,tag:"cal2",icon:"icon-192.png",silent:true,requireInteraction:true});
+}
+const label=()=>{if(window.Notification&&Notification.permission=="granted")$("notif").textContent="Aggiorna promemoria"};
+$("notif").onclick=async()=>{
+  if(!window.Notification) return alert("Questo browser non supporta le notifiche.");
+  if(await Notification.requestPermission()!="granted") return alert("Notifiche bloccate: attivale nelle impostazioni del telefono.");
+  label(); await notify();
+  if(!lines(key(new Date().getFullYear(),new Date().getMonth(),new Date().getDate())).length) alert("Promemoria attivi. Compaiono quando ci sono note per oggi o ieri.");
+};
+document.addEventListener("visibilitychange",()=>{save();notify()});
+render(); $("today").onclick(); label(); notify();
 $("status").textContent=ready?"Note salvate su questo telefono, anche in modalità aereo.":"Non riesco a leggere le note salvate.";
 $("exp").onclick=()=>{
   const a=document.createElement("a");
